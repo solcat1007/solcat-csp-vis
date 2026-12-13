@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOLCAT CSP Vis · 约束满足 AC-3 弧相容与 MRV 回溯求解工坊</title>
+  <meta name="description" content="零依赖有限域约束满足问题可视化工作台：实时观测 Mackworth AC-3 候选域微格剪枝，并排对比朴素回溯与 MRV+LCV+MAC 搜索树节点数。" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f5f7f5;
+      --surface: #ffffff;
+      --surface-subtle: #ebefec;
+      --border: rgba(16, 28, 20, 0.10);
+      --border-strong: rgba(16, 28, 20, 0.24);
+      --text: #121c15;
+      --text-sec: #46574c;
+      --text-muted: #6e8074;
+      --accent: #166534;
+      --accent-soft: rgba(22, 101, 52, 0.11);
+      --warn-ink: #b45309;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111513;
+      --surface: #171d1a;
+      --surface-subtle: #202924;
+      --border: rgba(232, 245, 237, 0.09);
+      --border-strong: rgba(232, 245, 237, 0.22);
+      --text: #e6efe9;
+      --text-sec: #9ab0a1;
+      --text-muted: #687d6f;
+      --accent: #4ade80;
+      --accent-soft: rgba(74, 222, 128, 0.14);
+      --warn-ink: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      height: 56px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-inner {
+      max-width: 1480px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-strong);
+    }
+    .brand-sub {
+      font-weight: 400;
+      font-size: 13px;
+      color: var(--text-muted);
+      padding-left: 10px;
+      border-left: 1px solid var(--border);
+    }
+    .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ico {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-sec);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: var(--surface-subtle); color: var(--text); }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+    [data-theme="dark"] .btn-primary {
+      background: #e6efe9;
+      color: #111513;
+    }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+    .mono { font-family: var(--font-mono); }
+
+    .shell {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 296px 1fr 364px;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .shell { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .panel + .panel { margin-top: 16px; }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .panel-desc { font-size: 13px; color: var(--text-sec); margin-bottom: 14px; }
+
+    .prob-list { display: flex; flex-direction: column; gap: 8px; }
+    .prob-btn {
+      text-align: left;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .prob-btn:hover { background: var(--surface-subtle); }
+    .prob-btn.is-active { background: var(--accent-soft); border-color: var(--accent); }
+    .prob-name { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+    .prob-meta { font-size: 12px; color: var(--text-sec); }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Sudoku 9x9 Candidate Micro-Grid */
+    .sudoku-board {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      max-width: 522px;
+      margin: 0 auto;
+      border: 2px solid var(--text);
+      background: var(--surface);
+    }
+    .s-cell {
+      aspect-ratio: 1 / 1;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 2px;
+    }
+    .s-cell.b-right { border-right: 2px solid var(--text); }
+    .s-cell.b-bottom { border-bottom: 2px solid var(--text); }
+    .s-cell.is-given { background: var(--surface-subtle); font-weight: 600; font-size: 20px; font-family: var(--font-mono); }
+    .s-cell.is-solved { color: var(--accent); font-weight: 600; font-size: 20px; font-family: var(--font-mono); background: var(--accent-soft); }
+    .pencil-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1;
+      color: var(--text-muted);
+      place-items: center;
+    }
+
+    /* Chessboard for 8-Queens */
+    .queens-board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      max-width: 440px;
+      margin: 0 auto;
+      border: 2px solid var(--border-strong);
+    }
+    .q-cell {
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .q-dark { background: var(--surface-subtle); }
+    .q-queen {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+    }
+    [data-theme="dark"] .q-queen { color: #111513; }
+
+    /* Graph / Schedule cards */
+    .domain-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 10px;
+    }
+    .dom-card {
+      padding: 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .dom-card.is-singleton { border-color: var(--accent); background: var(--accent-soft); }
+    .dom-head { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .dom-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+    .dom-tag {
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .m-card {
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .m-lbl { font-size: 12px; color: var(--text-sec); }
+    .m-val { font-size: 20px; font-weight: 600; font-family: var(--font-mono); margin-top: 2px; }
+
+    .cmp-row { margin-bottom: 10px; font-size: 12px; }
+    .cmp-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .cmp-track { height: 8px; background: var(--surface-subtle); border-radius: 4px; overflow: hidden; }
+    .cmp-fill { height: 100%; background: var(--accent); }
+    .cmp-fill.is-naive { background: var(--warn-ink); }
+
+    .trace-box {
+      list-style: none;
+      max-height: 220px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-sec);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .trace-box li {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      border-left: 2px solid var(--accent);
+    }
+
+    .egg-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+    }
+    .egg-backdrop[hidden] { display: none; }
+    .egg-dialog {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      max-width: 520px;
+      width: 92%;
+    }
+    .egg-pre { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-bottom: 12px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>
+          </svg>
+        </span>
+        <span>SOLCAT CSP Vis</span>
+        <span class="brand-sub">约束满足 AC-3 弧相容与 MRV 回溯求解工坊</span>
+      </a>
+      <div class="actions">
+        <button type="button" class="btn" id="btn-theme" title="切换明暗主题 (快捷键 T)">
+          <span id="theme-text">深色</span>
+          <kbd class="kbd">T</kbd>
+        </button>
+        <a class="btn" href="https://github.com/solcat1007/solcat-csp-vis" target="_blank" rel="noopener">源码仓库</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside>
+      <section class="panel">
+        <div class="panel-title"><span>有限域约束满足基准库</span></div>
+        <p class="panel-desc">建议先点击“仅执行 AC-3 弧相容剪枝”观察候选域收缩，再执行“MRV + MAC 完整搜索”对比节点剪枝率。</p>
+        <div class="prob-list" id="prob-list"></div>
+      </section>
+    </aside>
+
+    <section class="panel">
+      <div class="panel-title">
+        <span id="board-title">候选域状态视图</span>
+        <span class="mono" id="domain-summary" style="font-size:12px;color:var(--text-muted)"></span>
+      </div>
+
+      <div class="control-bar">
+        <div class="actions">
+          <button type="button" class="btn" id="btn-reset">重置初始域</button>
+          <button type="button" class="btn" id="btn-ac3">1 · 仅执行 AC-3 弧相容剪枝</button>
+          <button type="button" class="btn btn-primary" id="btn-solve">2 · MRV + LCV + MAC 完整求解</button>
+        </div>
+        <span class="mono" id="mode-badge" style="font-size:12px;color:var(--accent)">初始候选态</span>
+      </div>
+
+      <div id="board-stage"></div>
+    </section>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-title">
+          <span>搜索树规模与剪枝指标</span>
+          <span class="mono" style="font-size:11px;color:var(--text-muted)">MRV + MAC</span>
+        </div>
+        <div class="metric-grid">
+          <div class="m-card">
+            <div class="m-lbl">初始候选值总和</div>
+            <div class="m-val" id="m-init">0</div>
+          </div>
+          <div class="m-card">
+            <div class="m-lbl">AC-3 预剪除候选</div>
+            <div class="m-val" id="m-pruned" style="color:var(--accent)">0</div>
+          </div>
+          <div class="m-card">
+            <div class="m-lbl">MRV+MAC 展开节点</div>
+            <div class="m-val" id="m-nodes">0</div>
+          </div>
+          <div class="m-card">
+            <div class="m-lbl">回溯撤销次数</div>
+            <div class="m-val" id="m-bt">0</div>
+          </div>
+        </div>
+
+        <div class="panel-title" style="margin-top:8px">
+          <span>启发式对拍：朴素回溯 vs MRV+MAC</span>
+        </div>
+        <div id="cmp-box"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          <span>AC-3 弧相容传播日志</span>
+          <span class="mono" style="font-size:11px;color:var(--text-muted)">Queue(Xi, Xj)</span>
+        </div>
+        <ul class="trace-box" id="trace-box"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <div class="egg-backdrop" id="egg-modal" hidden>
+    <div class="egg-dialog" role="dialog" aria-modal="true">
+      <pre class="egg-pre">   ____   ___  _     ____    _  _____
+  / ___| / _ \| |   / ___|  / \|_   _|
+  \___ \| | | | |  | |     / _ \ | |
+   ___) | |_| | |__| |___ / ___ \| |
+  |____/ \___/|_____\____/_/   \_\_|   :: CSP AC-3 LAB ::</pre>
+      <p style="font-size:13px;color:var(--text-sec);margin-bottom:16px">
+        SOLCAT EASTER EGG PROTOCOL · 先用弧相容消去一切局部不可能，再让最小剩余值（Fail-First）在指数级迷宫中直抵唯一解。
+      </p>
+      <button type="button" class="btn" id="egg-close">关闭 <kbd class="kbd">Esc</kbd></button>
+    </div>
+  </div>
+
+  <script>
+    const SUDOKU_CLASSIC = "003020600900305001001806400008102900700000008006708200002609500800203009005010300";
+    const SUDOKU_HARD    = "800000000003600000070090200050007000000045700000100030001000068008500010090000400";
+
+    function makeSudoku(id, name, meta, grid) {
+      const vars = [], domains = {}, given = new Set();
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const v = `R${r+1}C${c+1}`;
+          vars.push(v);
+          const ch = grid[r * 9 + c];
+          if (ch !== "0") { domains[v] = [Number(ch)]; given.add(v); }
+          else domains[v] = [1,2,3,4,5,6,7,8,9];
+        }
+      }
+      const neighbors = {};
+      vars.forEach(v => { neighbors[v] = new Set(); });
+      for (let i = 0; i < 81; i++) {
+        const r1 = Math.floor(i / 9), c1 = i % 9;
+        for (let j = i + 1; j < 81; j++) {
+          const r2 = Math.floor(j / 9), c2 = j % 9;
+          if (r1 === r2 || c1 === c2 || (Math.floor(r1/3) === Math.floor(r2/3) && Math.floor(c1/3) === Math.floor(c2/3))) {
+            neighbors[vars[i]].add(vars[j]);
+            neighbors[vars[j]].add(vars[i]);
+          }
+        }
+      }
+      return {
+        id, name, meta, kind: "sudoku", vars, domains, given,
+        neighbors,
+        ok: (u, a, v, b) => a !== b
+      };
+    }
+
+    function makeQueens8() {
+      const vars = [1,2,3,4,5,6,7,8].map(r => `Q${r}`);
+      const domains = {};
+      const neighbors = {};
+      vars.forEach(v => { domains[v] = [1,2,3,4,5,6,7,8]; neighbors[v] = new Set(); });
+      for (let i = 0; i < 8; i++) {
+        for (let j = i + 1; j < 8; j++) {
+          neighbors[vars[i]].add(vars[j]);
+          neighbors[vars[j]].add(vars[i]);
+        }
+      }
+      return {
+        id: "n_queens_8",
+        name: "8 皇后对角线互斥 CSP",
+        meta: "8 行变量 · 56 条列与斜线互斥弧",
+        kind: "queens",
+        vars, domains, given: new Set(), neighbors,
+        ok: (u, c1, v, c2) => {
+          const r1 = Number(u.slice(1)), r2 = Number(v.slice(1));
+          return c1 !== c2 && Math.abs(c1 - c2) !== Math.abs(r1 - r2);
+        }
+      };
+    }
+
+    function makeChinaMap() {
+      const vars = ["陕西","山西","河南","湖北","安徽","江西","湖南","重庆","四川","贵州"];
+      const cols = ["赭红","青绿","靛蓝","藤黄"];
+      const domains = {}, neighbors = {};
+      vars.forEach(v => { domains[v] = cols.slice(); neighbors[v] = new Set(); });
+      const edges = [
+        ["陕西","山西"],["陕西","河南"],["陕西","湖北"],["陕西","重庆"],["陕西","四川"],
+        ["山西","河南"],["河南","湖北"],["河南","安徽"],
+        ["湖北","安徽"],["湖北","江西"],["湖北","湖南"],["湖北","重庆"],
+        ["安徽","江西"],["江西","湖南"],
+        ["湖南","重庆"],["湖南","贵州"],["重庆","四川"],["重庆","贵州"],["四川","贵州"]
+      ];
+      edges.forEach(([a,b]) => { neighbors[a].add(b); neighbors[b].add(a); });
+      return {
+        id: "china_central_coloring",
+        name: "中国十省区邻接地图四着色 CSP",
+        meta: "10 省区 · 38 条省界不等弧",
+        kind: "cards",
+        vars, domains, given: new Set(), neighbors,
+        ok: (u, a, v, b) => a !== b
+      };
+    }
+
+    function makeExamSchedule() {
+      const vars = ["编译原理","人工智能","操作系统","分布式系统","离散数学","计算机网络","数据库内核","形式化方法"];
+      const slots = ["周一上午","周一下午","周二上午","周二下午"];
+      const domains = {}, neighbors = {};
+      vars.forEach(v => { domains[v] = slots.slice(); neighbors[v] = new Set(); });
+      domains["编译原理"] = ["周一上午","周二上午"];
+      domains["操作系统"] = ["周一上午","周一下午"];
+      const conflicts = [
+        ["编译原理","人工智能"],["编译原理","操作系统"],["编译原理","形式化方法"],
+        ["人工智能","离散数学"],["人工智能","形式化方法"],
+        ["操作系统","分布式系统"],["操作系统","计算机网络"],["操作系统","数据库内核"],
+        ["分布式系统","计算机网络"],["分布式系统","数据库内核"],
+        ["离散数学","形式化方法"],["计算机网络","数据库内核"]
+      ];
+      conflicts.forEach(([a,b]) => { neighbors[a].add(b); neighbors[b].add(a); });
+      return {
+        id: "exam_timetabling",
+        name: "高校 8 门核心课无冲突排考 CSP",
+        meta: "8 课程 · 时段硬约束 + 选课互斥",
+        kind: "cards",
+        vars, domains, given: new Set(), neighbors,
+        ok: (u, a, v, b) => a !== b
+      };
+    }
+
+    const PROBLEMS = {
+      sudoku_classic: () => makeSudoku("sudoku_classic", "经典 9×9 数独 (仅靠 AC-3 即可零猜测收敛)", "81 变量 · 1620 条二元不等弧", SUDOKU_CLASSIC),
+      sudoku_hard: () => makeSudoku("sudoku_hard", "高难 9×9 数独 (AC-3 削减 + MRV/MAC 搜索)", "81 变量 · 仅 21 个初始提示数", SUDOKU_HARD),
+      n_queens_8: makeQueens8,
+      china_central_coloring: makeChinaMap,
+      exam_timetabling: makeExamSchedule
+    };
+
+    function cloneDomains(d) {
+      const out = {};
+      Object.entries(d).forEach(([k, v]) => { out[k] = v.slice(); });
+      return out;
+    }
+
+    function runAC3(prob, doms, queue = null, logTrace = false) {
+      const q = queue ? queue.slice() : [];
+      if (!queue) {
+        prob.vars.forEach(u => prob.neighbors[u].forEach(v => q.push([u, v])));
+      }
+      const inQ = new Set(q.map(([u, v]) => `${u}|${v}`));
+      let pruned = 0;
+      const trace = [];
+      let head = 0;
+
+      while (head < q.length) {
+        const [xi, xj] = q[head++];
+        inQ.delete(`${xi}|${xj}`);
+        const removed = [];
+        const dj = doms[xj];
+        doms[xi] = doms[xi].filter(x => {
+          const sup = dj.some(y => prob.ok(xi, x, xj, y));
+          if (!sup) { removed.push(x); pruned++; }
+          return sup;
+        });
+        if (removed.length > 0) {
+          if (logTrace && trace.length < 32) {
+            trace.push(`弧 (${xi} -> ${xj}): 剪除 [${removed.join(",")}] -> 剩 {${doms[xi].join(",")}}`);
+          }
+          if (doms[xi].length === 0) return { ok: false, pruned, trace };
+          prob.neighbors[xi].forEach(xk => {
+            if (xk !== xj) {
+              const key = `${xk}|${xi}`;
+              if (!inQ.has(key)) { q.push([xk, xi]); inQ.add(key); }
+            }
+          });
+        }
+      }
+      return { ok: true, pruned, trace };
+    }
+
+    function solveCSP(prob, opts) {
+      const doms = cloneDomains(prob.domains);
+      let prePruned = 0, trace = [];
+      if (opts.ac3) {
+        const r = runAC3(prob, doms, null, true);
+        prePruned = r.pruned;
+        trace = r.trace;
+        if (!r.ok) return { sat: false, sol: null, nodes: 0, bt: 0, prePruned, trace, doms };
+      }
+
+      let nodes = 0, bt = 0;
+      const budget = opts.budget || 8000;
+
+      function pickVar(assign, curDoms) {
+        const rem = prob.vars.filter(v => !(v in assign));
+        if (!opts.mrv) return rem[0];
+        rem.sort((a, b) => {
+          const d = curDoms[a].length - curDoms[b].length;
+          if (d !== 0) return d;
+          let da = 0, db = 0;
+          prob.neighbors[a].forEach(n => { if (!(n in assign)) da++; });
+          prob.neighbors[b].forEach(n => { if (!(n in assign)) db++; });
+          return db - da;
+        });
+        return rem[0];
+      }
+
+      function orderVals(v, assign, curDoms) {
+        const vals = curDoms[v].slice();
+        if (!opts.lcv || vals.length <= 1) return vals;
+        const score = val => {
+          let c = 0;
+          prob.neighbors[v].forEach(nb => {
+            if (!(nb in assign)) curDoms[nb].forEach(y => { if (!prob.ok(v, val, nb, y)) c++; });
+          });
+          return c;
+        };
+        return vals.sort((a, b) => score(a) - score(b));
+      }
+
+      function dfs(assign, curDoms) {
+        if (Object.keys(assign).length === prob.vars.length) return Object.assign({}, assign);
+        if (nodes >= budget) return null;
+        const v = pickVar(assign, curDoms);
+        nodes++;
+        for (const val of orderVals(v, assign, curDoms)) {
+          let okLocal = true;
+          for (const nb of prob.neighbors[v]) {
+            if (nb in assign && !prob.ok(v, val, nb, assign[nb])) { okLocal = false; break; }
+          }
+          if (!okLocal) continue;
+          assign[v] = val;
+          const nextDoms = cloneDomains(curDoms);
+          nextDoms[v] = [val];
+          let okArc = true;
+          if (opts.mac) {
+            const arcs = [];
+            prob.neighbors[v].forEach(nb => { if (!(nb in assign)) arcs.push([nb, v]); });
+            okArc = runAC3(prob, nextDoms, arcs, false).ok;
+          }
+          if (okArc) {
+            const res = dfs(assign, nextDoms);
+            if (res) return res;
+          }
+          delete assign[v];
+          bt++;
+        }
+        return null;
+      }
+
+      const sol = dfs({}, doms);
+      if (sol) prob.vars.forEach(v => { doms[v] = [sol[v]]; });
+      return { sat: Boolean(sol), sol, nodes, bt, prePruned, trace, doms };
+    }
+
+    let currentId = "sudoku_classic";
+    let activeProb = null;
+    let displayDomains = null;
+    let modeLabel = "初始候选态";
+
+    function loadProblem(id) {
+      currentId = id;
+      activeProb = PROBLEMS[id]();
+      displayDomains = cloneDomains(activeProb.domains);
+      modeLabel = "初始候选态";
+      const initSum = activeProb.vars.reduce((s, v) => s + activeProb.domains[v].length, 0);
+      document.getElementById("m-init").textContent = initSum;
+      document.getElementById("m-pruned").textContent = "0";
+      document.getElementById("m-nodes").textContent = "0";
+      document.getElementById("m-bt").textContent = "0";
+      document.getElementById("trace-box").innerHTML = `<li>点击“仅执行 AC-3 弧相容剪枝”或“MRV + LCV + MAC 完整求解”观察域收缩</li>`;
+      document.getElementById("cmp-box").innerHTML = `<div style="font-size:12px;color:var(--text-muted)">执行完整求解后自动生成朴素回溯与 MRV+MAC 对比</div>`;
+      renderUI();
+    }
+
+    function renderUI() {
+      document.getElementById("prob-list").innerHTML = Object.keys(PROBLEMS).map(id => {
+        const p = PROBLEMS[id]();
+        return `<button type="button" class="prob-btn ${id === currentId ? "is-active" : ""}" data-pid="${id}">
+          <div class="prob-name">${p.name}</div>
+          <div class="prob-meta">${p.meta}</div>
+        </button>`;
+      }).join("");
+      document.querySelectorAll("[data-pid]").forEach(b => {
+        b.onclick = () => loadProblem(b.dataset.pid);
+      });
+
+      document.getElementById("board-title").textContent = activeProb.name;
+      const remSum = activeProb.vars.reduce((s, v) => s + displayDomains[v].length, 0);
+      const fixedCnt = activeProb.vars.filter(v => displayDomains[v].length === 1).length;
+      document.getElementById("domain-summary").textContent =
+        `已收敛单值变量 ${fixedCnt}/${activeProb.vars.length} · 剩余候选总和 ${remSum}`;
+      document.getElementById("mode-badge").textContent = modeLabel;
+
+      const stage = document.getElementById("board-stage");
+      if (activeProb.kind === "sudoku") {
+        let html = `<div class="sudoku-board">`;
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            const v = `R${r+1}C${c+1}`;
+            const dom = displayDomains[v];
+            const isGiven = activeProb.given.has(v);
+            const cls = [
+              "s-cell",
+              (c === 2 || c === 5) ? "b-right" : "",
+              (r === 2 || r === 5) ? "b-bottom" : "",
+              isGiven ? "is-given" : (dom.length === 1 ? "is-solved" : "")
+            ].join(" ");
+            let inner = "";
+            if (dom.length === 1) {
+              inner = dom[0];
+            } else {
+              inner = `<div class="pencil-grid">${[1,2,3,4,5,6,7,8,9].map(n => `<span>${dom.includes(n) ? n : ""}</span>`).join("")}</div>`;
+            }
+            html += `<div class="${cls}">${inner}</div>`;
+          }
+        }
+        html += `</div>`;
+        stage.innerHTML = html;
+      } else if (activeProb.kind === "queens") {
+        let html = `<div class="queens-board">`;
+        for (let r = 1; r <= 8; r++) {
+          const dom = displayDomains[`Q${r}`];
+          const fixedCol = dom.length === 1 ? dom[0] : -1;
+          for (let c = 1; c <= 8; c++) {
+            const dark = (r + c) % 2 === 1 ? "q-dark" : "";
+            let inner = "";
+            if (fixedCol === c) inner = `<span class="q-queen">Q</span>`;
+            else if (fixedCol === -1 && dom.includes(c)) inner = `<span style="color:var(--text-muted);font-size:11px">·</span>`;
+            html += `<div class="q-cell ${dark}">${inner}</div>`;
+          }
+        }
+        html += `</div>`;
+        stage.innerHTML = html;
+      } else {
+        stage.innerHTML = `<div class="domain-cards">${activeProb.vars.map(v => {
+          const dom = displayDomains[v];
+          return `<div class="dom-card ${dom.length === 1 ? "is-singleton" : ""}">
+            <div class="dom-head"><span>${v}</span><span class="mono" style="font-size:11px;color:var(--text-muted)">deg=${activeProb.neighbors[v].size}</span></div>
+            <div class="dom-tags">${dom.map(x => `<span class="dom-tag">${x}</span>`).join("")}</div>
+          </div>`;
+        }).join("")}</div>`;
+      }
+    }
+
+    document.getElementById("btn-reset").onclick = () => loadProblem(currentId);
+
+    document.getElementById("btn-ac3").onclick = () => {
+      displayDomains = cloneDomains(activeProb.domains);
+      const r = runAC3(activeProb, displayDomains, null, true);
+      modeLabel = "AC-3 弧相容收敛态";
+      document.getElementById("m-pruned").textContent = r.pruned;
+      document.getElementById("trace-box").innerHTML = (r.trace.length
+        ? r.trace.map(t => `<li>${t}</li>`)
+        : ["<li>初始弧已全部满足二元弧相容，需借助回溯搜索打破对称性</li>"]).join("");
+      renderUI();
+    };
+
+    document.getElementById("btn-solve").onclick = () => {
+      const smart = solveCSP(activeProb, { ac3: true, mrv: true, lcv: true, mac: true, budget: 15000 });
+      const naive = solveCSP(activeProb, { ac3: false, mrv: false, lcv: false, mac: false, budget: 6000 });
+      displayDomains = smart.doms;
+      modeLabel = smart.sat ? "MRV + MAC 已求得满足解" : "无解 (UNSAT)";
+      document.getElementById("m-pruned").textContent = smart.prePruned;
+      document.getElementById("m-nodes").textContent = smart.nodes;
+      document.getElementById("m-bt").textContent = smart.bt;
+      document.getElementById("trace-box").innerHTML = (smart.trace.length
+        ? smart.trace.map(t => `<li>${t}</li>`)
+        : [`<li>搜索中动态 MAC 维护弧相容，仅展开 ${smart.nodes} 个分支节点即完成求解</li>`]).join("");
+
+      const maxN = Math.max(1, naive.nodes, smart.nodes);
+      const pSmart = Math.max(3, (smart.nodes / maxN) * 100).toFixed(1);
+      const pNaive = Math.max(3, (naive.nodes / maxN) * 100).toFixed(1);
+      const naiveLbl = naive.sat ? `${naive.nodes} 节点` : `>${naive.nodes} 节点 (超出预算)`;
+      document.getElementById("cmp-box").innerHTML = `
+        <div class="cmp-row">
+          <div class="cmp-head"><span>AC-3 + MRV + LCV + MAC</span><span class="mono">${smart.nodes} 节点</span></div>
+          <div class="cmp-track"><div class="cmp-fill" style="width:${pSmart}%"></div></div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>朴素顺序回溯 (无启发式)</span><span class="mono">${naiveLbl}</span></div>
+          <div class="cmp-track"><div class="cmp-fill is-naive" style="width:${pNaive}%"></div></div>
+        </div>
+      `;
+      renderUI();
+    };
+
+    function setTheme(dark) {
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      document.getElementById("theme-text").textContent = dark ? "浅色" : "深色";
+      localStorage.setItem("solcat-csp-theme", dark ? "dark" : "light");
+    }
+    const saved = localStorage.getItem("solcat-csp-theme");
+    setTheme(saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.getElementById("btn-theme").onclick = () => {
+      setTheme(document.documentElement.getAttribute("data-theme") !== "dark");
+    };
+
+    let keyBuf = "";
+    const konami = ["ArrowUp","ArrowUp","ArrowDown","ArrowDown","ArrowLeft","ArrowRight","ArrowLeft","ArrowRight","b","a"];
+    let kIdx = 0;
+    const eggModal = document.getElementById("egg-modal");
+    document.getElementById("egg-close").onclick = () => { eggModal.hidden = true; };
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape") { eggModal.hidden = true; return; }
+      if (e.key.toLowerCase() === "t") setTheme(document.documentElement.getAttribute("data-theme") !== "dark");
+      keyBuf = (keyBuf + e.key.toLowerCase()).slice(-6);
+      if (keyBuf === "solcat") { eggModal.hidden = false; keyBuf = ""; }
+      if (e.key === konami[kIdx] || e.key.toLowerCase() === konami[kIdx]) {
+        kIdx++;
+        if (kIdx === konami.length) { eggModal.hidden = false; kIdx = 0; }
+      } else { kIdx = 0; }
+    });
+
+    loadProblem("sudoku_classic");
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

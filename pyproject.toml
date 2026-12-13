@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solcat-csp-vis"
+version = "1.0.0"
+description = "Zero-dependency Constraint Satisfaction Problem (CSP) solver featuring Mackworth AC-3 arc consistency, MRV, LCV, and MAC search"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "SOLCAT", email = "solcat1007@users.noreply.github.com"}]
+py-modules = ["csp_engine"]
+
+[project.scripts]
+solcat-csp = "csp_engine:main"

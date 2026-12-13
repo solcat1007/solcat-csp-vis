@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run CSP AC-3 & MRV+MAC unit tests
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+          python csp_engine.py --problem n_queens_8 --compare --json
+          python csp_engine.py --problem sudoku_classic --json
+          python csp_engine.py --easter
+      - name: Validate Web workbench syntax
+        if: matrix.python-version == '3.12'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check inline JavaScript & lang attribute
+        if: matrix.python-version == '3.12'
+        run: |
+          python -c "import re, pathlib, subprocess, tempfile
+          html = pathlib.Path('index.html').read_text(encoding='utf-8')
+          assert '<html lang=\"zh-Hans\">' in html
+          scripts = re.findall(r'<script(?![^>]*src=)[^>]*>(.*?)</script>', html, re.S)
+          assert scripts
+          for s in scripts:
+              with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as tf:
+                  tf.write(s); name = tf.name
+              subprocess.run(['node', '--check', name], check=True)
+          print('CSP Vis JS syntax verified')"

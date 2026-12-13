@@ -1,0 +1,9 @@
+{
+  "name": "SOLCAT CSP Vis 约束满足工坊",
+  "short_name": "CSPVis",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f7f5",
+  "theme_color": "#166534",
+  "icons": []
+}
